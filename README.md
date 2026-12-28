@@ -1,139 +1,112 @@
-# Environment Setup & Usage Guide
+<h1 align="center">RoboX-AIM</h1>
 
----
+<p align="center">
+  <strong>面向 RoboMaster 的 ROBOX V2 四轮独立转向底盘</strong><br>
+  在 MuJoCo 中调试运动控制，通过 ROS 2 和 EtherCAT 接入实车。
+</p>
 
-## 📁 仓库结构
+<p align="center">
+  <a href="#快速开始">快速开始</a> ·
+  <a href="sim/README.md">仿真与按键</a> ·
+  <a href="sim/models_standard/README.md">场景模型</a> ·
+  <a href="RoboX_ws/README.md">实车部署</a> ·
+  <a href="#仓库结构">仓库结构</a>
+</p>
 
-- `RoboX_ws/`：真车 ROS 2 工作空间（仅包含实车控制节点、算法库、接口定义与启动配置）
-- `sim/`：仿真环境（MuJoCo 仿真脚本、机器人/场地模型、CAD 源文件、原生动态库桥接与编译脚本）
+![ROBOX V2 底盘在 RMUC 2027 红方飞坡入口的 MuJoCo 渲染图](docs/images/robox-v2.jpg)
 
----
+ROBOX V2 的每个轮组都有转向、偏心臂和轮毂驱动三个执行器。四个轮组协同工作，既能横移、转弯和持续自转，也能通过偏心臂调整车身高度与姿态。
 
-## 🛠️ 环境配置
+仿真和实车共用 [C++ 控制算法](RoboX_ws/src/robot_control/src)，控制频率均为 **100 Hz**。你可以先在平地验证转向，再用固定出生点反复测试台阶和坡道，最后在实车上核对电机与传感器反馈。
 
-### 1. 系统依赖
+## 快速开始
 
-- **操作系统**：macOS 或 Linux (Ubuntu 20.04 / 22.04+)
-- **Python**：Python 3.10+
-- **编译工具**：支持 C++17 的编译器（`clang++` 或 `g++`）、`cmake`、`Eigen3`、`GLFW`
+### 先验证模型
 
-#### macOS 安装基础依赖：
-```bash
-brew install cmake eigen glfw
-```
-
-#### Ubuntu / Debian 安装基础依赖：
-```bash
-sudo apt update && sudo apt install -y build-essential cmake libglfw3-dev libeigen3-dev
-```
-
-### 2. Python 虚拟环境与依赖安装（仿真）
+只需 Python 和 MuJoCo，无需 ROS 2、硬件或 C++ 编译器。建议使用 Python 3.12 的虚拟环境。以下命令在 macOS 或 Linux 上运行。
 
 ```bash
-# 创建并激活虚拟环境
+git clone https://github.com/Yijin-Chen17/RoboX-AIM.git
+cd RoboX-AIM
 python3 -m venv .venv
 source .venv/bin/activate
-
-# 安装依赖
-pip install -r sim/requirements.txt
+python -m pip install "mujoco>=3.11.0"
+python sim/models_standard/RMUC2027_MuJoCo/view_scene.py --robox --headless --duration 1
 ```
 
-### 3. 编译仿真原生动态库
+终端会输出 JSON。`simulated_s` 约为 `1` 且 `warnings` 各项均为 `0`，表示场景已成功推进一秒。此步骤只运行物理模型，尚未加载底盘控制器。
 
-在项目根目录下执行编译脚本，生成仿真所需的动态库：
+<details>
+<summary>Windows PowerShell 下验证同一场景</summary>
+
+```powershell
+git clone https://github.com/Yijin-Chen17/RoboX-AIM.git
+Set-Location RoboX-AIM
+python -m venv .venv
+.\.venv\Scripts\python.exe -m pip install "mujoco>=3.11.0"
+.\.venv\Scripts\python.exe sim/models_standard/RMUC2027_MuJoCo/view_scene.py --robox --headless --duration 1
+```
+
+去掉 `--headless --duration 1` 可打开模型查看器。仓库中的原生控制库构建脚本面向 Bash 和 Clang。
+
+</details>
+
+### 驾驶底盘
+
+在上一步的虚拟环境中，按系统安装 [Clang、Eigen 和 GLFW](sim/README.md#编译控制库)，再从仓库根目录运行以下命令。
 
 ```bash
-./sim/scripts/build_native_dylib.sh
+python -m pip install -r sim/requirements.txt
+bash sim/scripts/build_native_dylib.sh
+python sim/mobed_sim_native.py --arena flat
 ```
 
----
+点击仿真窗口，用 `W` / `S` 前进和后退，`A` / `D` 横移，`Q` / `E` 原地转向，`Space` 制动。关掉窗口后可以换场地复现实验。
 
-## 🚀 使用方法
-
-### 1. 运行仿真程序
-
-启动主程序：
+| [RMUC 2027](sim/models_standard/RMUC2027_MuJoCo/) | [RMUL 2027 · 3V3](sim/models_standard/RMUL2027_3V3/) |
+| :---: | :---: |
+| ![RMUC 场地俯视图](docs/images/rmuc-2027.jpg) | ![RMUL 3V3 场地俯视图](docs/images/rmul-3v3.jpg) |
+| `--arena rmuc2027 --keyframe ramp_red` | `--arena 3v3 --keyframe bridge_approach` |
 
 ```bash
-python3 sim/mobed_sim_native.py
+# 从 5 cm 台阶前出发，按 W 直行接近台阶
+python sim/mobed_sim_native.py --arena playground --keyframe curb_5cm --climb normal
 ```
 
-转向和偏心臂的 MIT 指令定义及仿真力矩计算在
-`RoboX_ws/src/robot_control/include/robot_control/controllers/mit_servo.hpp`。
-更新后先运行 `./sim/scripts/build_native_dylib.sh`。原生仿真每个物理步通过 `sim/native_core/` 调用 C++ 计算力矩。
+[查看全部场景、攀爬模式和快捷键 →](sim/README.md#场景与出生点)
 
-接实车时，先把控制器的舵角和偏心臂目标角转换到各电机的输出轴坐标，校准方向和零位。
-用对应的 `steeringMitCommand` 或 `eccentricMitCommand` 生成五个 MIT 指令字段，再按电机配置编码成 CAN 帧。
-实车驱动器根据编码器反馈闭合 MIT 环。头文件里的增益是仿真初值，实车需分别带载标定。
+### 接入实车
 
-#### 常用运行参数：
+在 Ubuntu 上按 [实车部署指南](RoboX_ws/README.md) 递归初始化 EtherCAT 子模块，先编译 `EcatV2_Master`，再编译 `RoboX_ws`。仅运行仿真可跳过这一步。
 
-- **场景选项**（`--arena`）：
-  ```bash
-  python3 sim/mobed_sim_native.py --arena rmuc2027          # 默认：RMUC 2027 完整高精度场地 + ROBOX V2
-  python3 sim/mobed_sim_native.py --arena rmuc2027_physics  # RMUC 2027 纯碰撞加速模式
-  python3 sim/mobed_sim_native.py --arena playground        # 障碍台阶测试台
-  python3 sim/mobed_sim_native.py --arena flat              # 平地
-  ```
-- **模式选项**（`--climb`）：
-  ```bash
-  python3 sim/mobed_sim_native.py --climb normal   # 默认：0–80 mm 小台阶
-  python3 sim/mobed_sim_native.py --climb stair    # 独立的 200 mm 攀爬
-  python3 sim/mobed_sim_native.py --climb off      # 关闭攀爬
-  ```
-  仿真中按 `1` 进入 normal，按 `2` 进入 200 mm，按 `0` 关闭攀爬。切换会清除上一模式的攀爬进度。测试小台阶时，在 normal 下用外展姿态直行接近台阶。
-  原生仿真在启动 normal 攀爬前会测量前方碰撞地形的高度，高于 80 mm 时保持待机。
-- **初始位置/状态**（`--keyframe`）：
-  ```bash
-  python3 sim/mobed_sim_native.py --keyframe home_red           # 红方基地出生点（朝向场地中心）
-  python3 sim/mobed_sim_native.py --keyframe home_blue          # 蓝方基地出生点（朝向场地中心）
-  python3 sim/mobed_sim_native.py --keyframe central_passage    # 中央隧道入口
-  python3 sim/mobed_sim_native.py --keyframe road_red           # 红方起伏路
-  python3 sim/mobed_sim_native.py --keyframe ramp_red           # 红方飞坡
-  python3 sim/mobed_sim_native.py --keyframe test_platform_top  # 中央高地平台
-  ```
+> [!IMPORTANT]
+> 默认配置为 `enable_motors: false`，启动文件也默认只启动控制节点。首次联调请保持电机禁用，核对 12 路反馈、零位、方向、IMU 和急停状态。
 
----
+## 仓库结构
 
-### 2. 交互控制说明
-
-在图形窗口激活时支持以下键盘与鼠标控制：
-
-| 按键 | 功能 |
-| :--- | :--- |
-| `W` / `S` | 前进 / 后退 |
-| `A` / `D` | 左 / 右 |
-| `W + A` / `W + D` | 前进并左偏 / 前进并右偏 |
-| `Q` / `E` | 原地逆时针 / 顺时针旋转 |
-| `V` / `B` | 开关逆时针 / 顺时针小陀螺。启动后，方向键按进入时的车头方向平移 |
-| `Space` / `X` | 减速 / 停止 |
-| `C` | 模式循环切换 |
-| `1` / `2` / `0` | 直接指定模式（1 / 2 / 0） |
-| `H` | 开关碰撞层线框显示（Group 3） |
-| `L` | 姿态复位 |
-| 鼠标左键拖拽 | 视角旋转 |
-| 鼠标右键拖拽 | 视角平移 |
-| 鼠标滚轮 | 视角缩放 |
-
-小陀螺适用于 ROBOX V2 的平坦场地。进入后先对舵，再逐步升至目标角速度 1.8 rad/s。松开方向键后继续自转。再次按模式键、按 `Space` / `X` 或窗口失焦会减速退出。切换旋转方向时，先退出并停稳，再按另一方向的模式键。
-
-ROS 2 通过 `/mobed/spin`（`std_msgs/msg/Int8`）请求小陀螺。发送 `1` 为逆时针、`-1` 为顺时针、`0` 为退出。启用期间持续发送模式请求和 `/mobed/command`，两者的超时均为 0.5 秒。此时命令的线速度相对于进入模式时的车头方向。零线速度请求表示原地持续自转。
-
----
-
-### 3. 实车 ROS 2 运行方式
-
-`robot_control` 依赖 `EcatV2_Master` 中的 `custom_msgs`。在实车工控机（Ubuntu + ROS 2）上先编译并加载 `EcatV2_Master`，再编译并启动 `RoboX_ws`：
-
-```bash
-# 1. 编译 EcatV2_Master（提供 custom_msgs 与 EtherCAT 主站节点）
-cd EcatV2_Master
-colcon build --symlink-install
-source install/setup.bash
-
-# 2. 编译并启动 RoboX_ws（12 电机参数与话题映射见 RoboX_ws/src/robot_bringup/config/mobed_hardware.yaml）
-cd ../RoboX_ws
-colcon build --symlink-install
-source install/setup.bash
-ros2 launch robot_bringup mobed_core.launch.py
+```text
+RoboX-AIM/
+├── sim/
+│   ├── mobed_sim_native.py   # MuJoCo 主循环、窗口与键盘输入
+│   ├── native_core/          # Python 通过 ctypes 调用的 C++ 接口
+│   ├── models_standard/      # 机器人、障碍测试场和比赛场地
+│   ├── scripts/              # 原生控制库构建脚本
+│   └── sources/              # CAD 和模型导出源文件
+├── RoboX_ws/src/
+│   ├── robot_control/        # 共享控制算法与 ROS 2 控制节点
+│   ├── robot_interfaces/     # 速度和姿态指令消息
+│   └── robot_bringup/        # 启动文件、硬件参数与话题映射
+├── EcatV2_Master/            # EtherCAT 主站与 custom_msgs 子模块
+└── docs/images/              # 从仓库 MJCF 模型渲染的预览图
 ```
+
+### 从哪里改起
+
+| 任务 | 代码入口 |
+| --- | --- |
+| 调整转向、车身平衡或小陀螺 | [控制器实现](RoboX_ws/src/robot_control/src/controllers/) · [自转控制](RoboX_ws/src/robot_control/include/robot_control/controllers/spin_drive.hpp) |
+| 查看轮载估计、地形感知与越障逻辑 | [状态估计](RoboX_ws/src/robot_control/src/estimation/) · [任务控制](RoboX_ws/src/robot_control/src/tasks/) |
+| 追踪仿真输入如何进入控制器 | [仿真主循环](sim/mobed_sim_native.py) · [C++ 接口](sim/native_core/src/mobed_controller_core.cpp) |
+| 核对实车指令和电机映射 | [MobEDCommand](RoboX_ws/src/robot_interfaces/msg/MobEDCommand.msg) · [控制节点](RoboX_ws/src/robot_control/src/mobed_control_node.cpp) · [硬件配置](RoboX_ws/src/robot_bringup/config/mobed_hardware.yaml) |
+
+修改共享 C++ 代码后，请重新编译对应的仿真动态库或 ROS 2 工作空间。

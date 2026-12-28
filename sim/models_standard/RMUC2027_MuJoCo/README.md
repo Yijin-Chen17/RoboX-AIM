@@ -2,7 +2,9 @@
 
 按已审核的 v3 外形生成，面向轮式机器人行驶、越坡和避障。保留真实台阶、坡度、中央通道、公路圆滑起伏及回收开槽；已删除两侧基地、前哨站、资源站／兑换站、工作台、专用底座及配套能量单元。风机、堡垒和中央机关保留粗外形。场地为静态碰撞模型，机关没有运动机构。
 
-没有图片贴图。碰撞采用 **13 个盒体 + 1,352 个凸网格，共 1,365 个碰撞体、34,152 个三角面**。可选的 42 个纯色显示网格仅改善外观，不参与接触；训练入口会丢弃这些显示网格。没有将凹地形整体当作一个凸壳。
+[field.xml](field.xml) 中的场地碰撞几何由 13 个盒体和 1,538 个网格组成。显示层使用独立的网格与贴图，不参与接触。纯碰撞入口会丢弃这些显示几何。
+
+![RMUC 2027 场地俯视图](../../../docs/images/rmuc-2027.jpg)
 
 ## 选择入口
 
@@ -10,18 +12,19 @@
 | --- | --- |
 | `robot_rmuc2027.xml` | **ROBOX V2 + 完整场地仿真**，集成 12 关节电驱与标定 Keyframe |
 | `robot_rmuc2027_physics.xml` | **ROBOX V2 + 纯碰撞场地**，`discardvisual="true"`，加速物理仿真与训练 |
-| `scene.xml` | 完整场地，带纯色显示外表面，可直接加载 |
+| `scene.xml` | 完整场地，带显示网格和纹理，可直接加载 |
 | `scene_physics.xml` | 纯碰撞场地；`discardvisual="true"`，训练优先使用 |
 | `field.xml` | 可被自己的机器人场景 include 的静态场地定义 |
 | `rover_test.xml` | 带通用四轮测试车的演示；不是你的实际机器人 |
-| `launch_robox.sh` / `.cmd` | 启动 ROBOX V2 完整仿真交互控制（macOS / Linux / Windows） |
+| `launch_robox.sh` | 启动 [原生交互仿真](../../README.md)，需要先编译控制库 |
+| `launch_robox.cmd` | 在 Windows 中通过 `view_scene.py --robox` 查看带底盘的场景 |
 | `launch_scene.sh` / `.cmd` | 查看 RMUC 2027 场地 |
 
-请保留整个文件夹的相对结构；场景需要 `field.xml` 和 `assets/visual/`，单独复制入口 XML 不够。无需原始 653 MB STEP 或 CAD 软件。
+请保留 `field.xml`、`assets/visual/` 和 `assets/textures/` 的相对路径。带底盘的场景还会引用 [../robox_v2/meshes/](../robox_v2/meshes/)。运行时无需 STEP 源文件或 CAD 软件。
 
 ## 在当前电脑查看
 
-Windows 可双击 `launch_scene.cmd`。macOS 或 Linux 可运行 `./launch_scene.sh`。启动文件会优先使用场景目录或仓库根目录的 `.venv`，其次尝试系统 Python。
+在当前场景目录中，Windows 可双击 `launch_scene.cmd`，Linux 可运行 `bash launch_scene.sh`。macOS 上按 [MuJoCo 查看器说明](https://mujoco.readthedocs.io/en/stable/python.html#passive-viewer) 使用 `mjpython view_scene.py`。
 
 查看器左键拖动旋转，右键拖动平移，滚轮缩放；空格暂停／继续，R 重置。关闭窗口即可退出。
 
@@ -31,18 +34,18 @@ Windows 可双击 `launch_scene.cmd`。macOS 或 Linux 可运行 `./launch_scene
 
 ```powershell
 python -m venv .venv
-.venv\Scripts\python.exe -m pip install -r requirements.txt
-.venv\Scripts\python.exe view_scene.py
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+.\.venv\Scripts\python.exe view_scene.py
 ```
 
 Linux 下使用 `.venv/bin/python`。图形查看器需要可用的图形环境。
 
 ```powershell
 # 查看纯碰撞场地
-python view_scene.py --physics
+.\.venv\Scripts\python.exe view_scene.py --physics
 
 # 无窗口加载 ROBOX V2 场景并推进物理仿真
-python view_scene.py --robox --headless --duration 1
+.\.venv\Scripts\python.exe view_scene.py --robox --headless --duration 1
 ```
 
 ## 接入自己的机器人
@@ -72,7 +75,7 @@ python view_scene.py --robox --headless --duration 1
 - 场地 X 为长向，Y 为短向，XY 原点在场地中部附近。包含外围结构的碰撞范围约为 X ±14.134 m、Y ±8.002 m、Z −0.194～3.718 m。
 - 地面保留 CAD 约 1.5° 的双坡，地表高度随位置变化；不要再叠加一个大平面。将机器人放在局部地面上方留少量落下余量。
 - 对原 STEP 的世界坐标：先把毫米换成米，再平移 `[0, -1.6243436765, 1.8509]` m；各实例装配姿态已包含在几何中。
-- 默认步长 2 ms、`implicitfast`、Newton。场地摩擦 `0.9 0.005 0.0001`，`solref=0.006 1`。摩擦为可调假定，未测定实物材料；真实机器人的轮胎和控制器需要单独调试。
+- `scene.xml` 采用 2 ms 步长、`implicitfast` 积分器和 Newton 求解器。场地默认摩擦参数为 `0.85 0.005 0.0001`，`solref=0.006 1`。摩擦参数为仿真假设，实车轮胎和控制器需要单独调试。
 
 - 用射线建立高度图时，避开恰好落在台阶竖直接缝上的单点，或在微小邻域内取多个样点。
 
